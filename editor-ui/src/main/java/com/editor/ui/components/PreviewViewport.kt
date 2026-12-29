@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -154,8 +155,36 @@ fun PreviewViewport(
                 val stageWidthPx = with(LocalDensity.current) { maxWidth.toPx() }
                 val stageHeightPx = with(LocalDensity.current) { maxHeight.toPx() }
                 val activeDoodlePoints = remember { mutableStateListOf<NormalizedPoint>() }
+                val ctx = androidx.compose.ui.platform.LocalContext.current
+                val importedThumb = remember(activeVideoClip?.sourceUri, activeVideoClip?.isPhoto) {
+                    val clip = activeVideoClip
+                    if (clip != null && clip.isImportedMedia) {
+                        com.editor.ui.media.MediaImportHelper.loadThumbnail(ctx, clip.sourceUri, clip.isPhoto)
+                    } else {
+                        null
+                    }
+                }
 
-                // 1. Hardware canvas placeholder with filter/adjust/mask tint
+                // 1. Imported photo/video thumbnail preview with live scale/crop transform
+                if (importedThumb != null && activeVideoClip != null) {
+                    val imgBitmap = remember(importedThumb) { importedThumb.asImageBitmap() }
+                    androidx.compose.foundation.Image(
+                        bitmap = imgBitmap,
+                        contentDescription = activeVideoClip.label,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .scale(activeVideoClip.transform.cropZoom)
+                            .offset {
+                                IntOffset(
+                                    x = (activeVideoClip.transform.cropOffsetX * stageWidthPx * 0.35f).roundToInt(),
+                                    y = (activeVideoClip.transform.cropOffsetY * stageHeightPx * 0.35f).roundToInt()
+                                )
+                            }
+                    )
+                }
+
+                // 1b. Hardware canvas overlay with filter/adjust/mask tint
                 val filterColor = activeVideoClip?.visual?.filter?.let {
                     parseHexColor(it.tintHex, Color.Transparent)
                 } ?: Color.Transparent
@@ -165,17 +194,19 @@ fun PreviewViewport(
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val shift = sin(ambientPhase + state.playheadMs * 0.002f) * size.width * 0.08f
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                clipAccent.copy(alpha = (0.35f + brightnessShift * 0.15f).coerceIn(0.08f, 0.7f)),
-                                Color(0xFF0B0E14),
-                                EditorColors.AccentViolet.copy(alpha = 0.25f)
-                            ),
-                            start = Offset(shift, 0f),
-                            end = Offset(size.width - shift, size.height)
+                    if (importedThumb == null) {
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    clipAccent.copy(alpha = (0.35f + brightnessShift * 0.15f).coerceIn(0.08f, 0.7f)),
+                                    Color(0xFF0B0E14),
+                                    EditorColors.AccentViolet.copy(alpha = 0.25f)
+                                ),
+                                start = Offset(shift, 0f),
+                                end = Offset(size.width - shift, size.height)
+                            )
                         )
-                    )
+                    }
 
                     // Simulated animated horizon grid / subject silhouette
                     val horizonY = size.height * (0.58f + sin(ambientPhase) * 0.015f)

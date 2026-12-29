@@ -273,7 +273,7 @@ fun EditorTopBar(
             ) {
                 CompactIconPill(
                     icon = Icons.AutoMirrored.Rounded.Undo,
-                    label = state.undoLabel?.take(12) ?: "Undo",
+                    label = "Undo",
                     enabled = state.canUndo,
                     onClick = { onAction(EditorAction.Undo) }
                 )
@@ -283,6 +283,22 @@ fun EditorTopBar(
                     enabled = state.canRedo,
                     onClick = { onAction(EditorAction.Redo) }
                 )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = EditorColors.AccentAmber.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, EditorColors.AccentAmber.copy(alpha = 0.65f)),
+                    modifier = Modifier.clickable { onAction(EditorAction.AddBeatMarkerAtPlayhead) }
+                ) {
+                    Text(
+                        text = "+ Beat",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = EditorColors.AccentAmber
+                        ),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
             }
             Surface(
                 shape = CircleShape,

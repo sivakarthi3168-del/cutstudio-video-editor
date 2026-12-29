@@ -14,6 +14,7 @@ data class ProjectGraph(
     val projectId: String,
     val title: String,
     val settings: ProjectSettings = ProjectSettings(),
+    val audioMixer: AudioMixerSettings = AudioMixerSettings(),
     val tracks: List<Track> = emptyList(),
     val beatMarkersMs: List<Long> = emptyList(),
     val activeTemplateId: String? = null,
@@ -63,12 +64,26 @@ data class ProjectSettings(
 )
 
 @Serializable
+data class AudioMixerSettings(
+    val masterVolume: Float = 1.0f,          // 0f..1f
+    val volumeBoost: Float = 1.0f,           // 1f..2f (up to 200%)
+    val limiterEnabled: Boolean = true,      // Soft-knee limiter/compressor to prevent clipping
+    val compressorRatio: Float = 3.0f,       // Dynamic range compression ratio
+    val beatDuckingEnabled: Boolean = false,
+    val beatDuckingAmount: Float = 0.35f,    // 0f..0.85f attenuation on beat dips
+    val voiceAutoDuckEnabled: Boolean = true,// Auto-duck BGM when voiceover/SFX clip plays
+    val sampleRateHz: Int = 48_000,          // Locked 48kHz for preview + AAC MP4 export
+    val channels: Int = 2
+)
+
+@Serializable
 data class Track(
     val id: String,
     val type: TrackType,
     val label: String,
     val clips: List<Clip> = emptyList(),
     val isMuted: Boolean = false,
+    val isSolo: Boolean = false,
     val isLocked: Boolean = false,
     val isVisible: Boolean = true,
     val orderIndex: Int = 0
@@ -85,6 +100,10 @@ data class Clip(
     val sourceTrimInMs: Long = 0L,
     val sourceDurationMs: Long = durationMs,
     val accentHex: String = "#22D3EE",
+    val mimeType: String? = null,
+    val isPhoto: Boolean = false,
+    val isImportedMedia: Boolean = false,
+    val audioRouteId: String? = null,
     val isReversed: Boolean = false,
     val isFrozenFrame: Boolean = false,
     val speed: SpeedConfig = SpeedConfig(),
@@ -124,7 +143,10 @@ data class ClipTransform(
     val rotationDeg: Float = 0f, // -180f..180f
     val opacity: Float = 1.0f,   // 0f..1f
     val boxWidthRatio: Float = 0.65f,
-    val boxHeightRatio: Float = 0.25f
+    val boxHeightRatio: Float = 0.25f,
+    val cropZoom: Float = 1.0f,  // 1f..3f inner media crop zoom
+    val cropOffsetX: Float = 0f, // -1f..1f crop pan X
+    val cropOffsetY: Float = 0f  // -1f..1f crop pan Y
 )
 
 @Serializable
@@ -153,6 +175,7 @@ data class AnimationConfig(
 @Serializable
 data class AudioConfig(
     val volume: Float = 1.0f,
+    val gainDb: Float = 0.0f,                // -12dB .. +12dB per-clip trim gain
     val isMuted: Boolean = false,
     val fadeInMs: Long = 0L,
     val fadeOutMs: Long = 0L,
@@ -160,6 +183,9 @@ data class AudioConfig(
     val voiceChanger: VoiceChangerPreset = VoiceChangerPreset.NONE,
     val beatSyncEnabled: Boolean = false,
     val beatSyncDensity: BeatSyncDensity = BeatSyncDensity.BALANCED,
+    val beatDuckingEnabled: Boolean = false,
+    val isVoiceOrSfx: Boolean = false,
+    val bpm: Int = 0,
     val isExtractedAudio: Boolean = false
 )
 

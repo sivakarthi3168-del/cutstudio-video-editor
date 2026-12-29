@@ -205,12 +205,37 @@ object EditorReducer {
                 )
             )
 
+        is EditorAction.AddBeatMarkerAtPlayhead -> {
+            val beatMs = state.playheadMs.coerceAtLeast(0L)
+            val alreadyNear = state.project.beatMarkersMs.any { abs(it - beatMs) < 120L }
+            val nextMarkers = if (alreadyNear) {
+                state.project.beatMarkersMs.filterNot { abs(it - beatMs) < 120L }
+            } else {
+                (state.project.beatMarkersMs + beatMs).sorted()
+            }
+            commit(
+                state,
+                history,
+                label = if (alreadyNear) "Remove beat" else "Add beat",
+                toast = if (alreadyNear) "Removed beat marker" else "Beat marker added at ${beatMs}ms",
+                nextProject = state.project.copy(beatMarkersMs = nextMarkers)
+            )
+        }
+
         is EditorAction.ToggleTrackMute -> commit(
             state,
             history,
             label = "Toggle track mute",
             toast = null,
             nextProject = state.project.updateTrack(action.trackId) { it.copy(isMuted = !it.isMuted) }
+        )
+
+        is EditorAction.ToggleTrackSolo -> commit(
+            state,
+            history,
+            label = "Toggle track solo",
+            toast = null,
+            nextProject = state.project.updateTrack(action.trackId) { it.copy(isSolo = !it.isSolo) }
         )
 
         is EditorAction.ToggleTrackLock -> commit(
@@ -286,6 +311,77 @@ object EditorReducer {
                 label = if (it.label.endsWith("(Take 2)")) it.label.removeSuffix(" (Take 2)") else "${it.label} (Take 2)",
                 sourceUri = "${it.sourceUri}?v=2",
                 accentHex = if (it.accentHex == "#0EA5E9") "#10B981" else "#0EA5E9"
+            )
+        }
+
+        is EditorAction.MoveClipLeft -> reduceReorder(state, history, direction = -1)
+        is EditorAction.MoveClipRight -> reduceReorder(state, history, direction = 1)
+
+        is EditorAction.UpdateSelectedCrop -> mutateSelectedClip(
+            state, history, "Crop frame", null
+        ) {
+            val t = it.transform
+            it.copy(
+                transform = t.copy(
+                    cropZoom = (action.cropZoom ?: t.cropZoom).coerceIn(1.0f, 3.0f),
+                    cropOffsetX = (action.cropOffsetX ?: t.cropOffsetX).coerceIn(-1f, 1f),
+                    cropOffsetY = (action.cropOffsetY ?: t.cropOffsetY).coerceIn(-1f, 1f)
+                )
+            )
+        }
+
+        is EditorAction.ImportVisualMedia -> {
+            val targetTrack = state.project.tracks.firstOrNull { it.type == action.targetTrackType }
+                ?: return keep(state.copy(toastMessage = "No ${action.targetTrackType.shortLabel} track found"))
+            val safeDur = if (action.isPhoto) 3_000L else action.durationMs.coerceIn(500L, 120_000L)
+            val startAt = if (action.targetTrackType == TrackType.VIDEO) {
+                targetTrack.clips.maxOfOrNull { it.endMs } ?: 0L
+            } else {
+                state.playheadMs.coerceAtLeast(0L)
+            }
+            val accent = when (action.targetTrackType) {
+                TrackType.VIDEO -> if (action.isPhoto) "#38BDF8" else "#0EA5E9"
+                TrackType.PIP_OVERLAY -> "#F97316"
+                TrackType.EFFECT -> "#A855F7"
+                else -> "#22D3EE"
+            }
+            val newId = nextId(action.targetTrackType.shortLabel.lowercase())
+            val imported = Clip(
+                id = newId,
+                trackType = action.targetTrackType,
+                label = action.displayName.ifBlank { if (action.isPhoto) "Imported Photo" else "Imported Video" },
+                sourceUri = action.sourceUri,
+                startMs = startAt,
+                durationMs = safeDur,
+                sourceDurationMs = safeDur,
+                accentHex = accent,
+                mimeType = action.mimeType,
+                isPhoto = action.isPhoto,
+                isImportedMedia = true,
+                audioRouteId = if (!action.isPhoto) "route_${targetTrack.id}_$newId" else null,
+                transform = when (action.targetTrackType) {
+                    TrackType.PIP_OVERLAY -> ClipTransform(
+                        offsetX = 0.22f,
+                        offsetY = -0.20f,
+                        scale = 0.85f,
+                        boxWidthRatio = 0.36f,
+                        boxHeightRatio = 0.24f
+                    )
+                    TrackType.EFFECT -> ClipTransform(boxWidthRatio = 0.9f, boxHeightRatio = 0.9f)
+                    else -> ClipTransform()
+                }
+            )
+            val next = state.project.updateTrack(targetTrack.id) {
+                it.copy(isVisible = true, clips = (it.clips + imported).sortedBy { c -> c.startMs })
+            }
+            val kind = if (action.isPhoto) "photo" else "video"
+            commit(
+                state,
+                history,
+                label = "Import $kind",
+                toast = "Added $kind to ${action.targetTrackType.shortLabel}",
+                nextProject = next,
+                selectedClipId = imported.id
             )
         }
 
@@ -477,7 +573,195 @@ object EditorReducer {
 
         is EditorAction.SetAudioVolume -> mutateAudioTarget(
             state, history, "Adjust audio volume", null
-        ) { it.copy(volume = action.volume.coerceIn(0f, 1.5f)) }
+        ) { it.copy(volume = action.volume.coerceIn(0f, 2.0f)) }
+
+        is EditorAction.ImportAudioClip -> {
+            val audioTrack = state.project.tracks.firstOrNull { it.type == TrackType.AUDIO }
+                ?: return keep(state.copy(toastMessage = "No AUD track found"))
+            val safeDur = action.durationMs.coerceIn(600L, 120_000L)
+            val newId = nextId("imp_aud")
+            val waves = if (action.waveformSamples.isNotEmpty()) {
+                action.waveformSamples
+            } else {
+                MockProjectFactory.generateWaveform(action.sourceUri.hashCode(), 64)
+            }
+            val imported = Clip(
+                id = newId,
+                trackType = TrackType.AUDIO,
+                label = action.displayName.ifBlank { "Imported Audio" },
+                sourceUri = action.sourceUri,
+                startMs = state.playheadMs.coerceAtLeast(0L),
+                durationMs = safeDur,
+                sourceDurationMs = safeDur,
+                accentHex = "#22D3EE",
+                mimeType = action.mimeType ?: "audio/*",
+                isImportedMedia = true,
+                audioRouteId = "route_${audioTrack.id}_$newId",
+                audio = AudioConfig(volume = 1.0f, fadeInMs = 150L, fadeOutMs = 250L),
+                waveformSamples = waves
+            )
+            val next = state.project.updateTrack(audioTrack.id) {
+                it.copy(
+                    isMuted = false,
+                    clips = (it.clips + imported).sortedBy { c -> c.startMs }
+                )
+            }
+            commit(
+                state, history, "Import audio",
+                "Routed ${imported.label} to AUD mixer", next, selectedClipId = imported.id
+            )
+        }
+
+        is EditorAction.SetMasterVolume -> commit(
+            state,
+            history,
+            label = "Master volume",
+            toast = null,
+            nextProject = state.project.copy(
+                audioMixer = state.project.audioMixer.copy(
+                    masterVolume = action.volume.coerceIn(0f, 1.0f)
+                )
+            )
+        )
+
+        is EditorAction.SetVolumeBoost -> commit(
+            state,
+            history,
+            label = "Volume boost",
+            toast = null,
+            nextProject = state.project.copy(
+                audioMixer = state.project.audioMixer.copy(
+                    volumeBoost = action.boost.coerceIn(1.0f, 2.0f)
+                )
+            )
+        )
+
+        is EditorAction.ToggleBeatDucking -> commit(
+            state,
+            history,
+            label = "Beat ducking",
+            toast = if (action.enabled) "Beat ducking enabled" else "Beat ducking off",
+            nextProject = state.project.copy(
+                audioMixer = state.project.audioMixer.copy(
+                    beatDuckingEnabled = action.enabled,
+                    beatDuckingAmount = action.amount?.coerceIn(0.1f, 0.85f)
+                        ?: state.project.audioMixer.beatDuckingAmount
+                )
+            )
+        )
+
+        is EditorAction.SetClipGainDb -> mutateAudioTarget(
+            state, history, "Clip gain dB", null
+        ) { it.copy(gainDb = action.gainDb.coerceIn(-12f, 12f)) }
+
+        is EditorAction.ToggleLimiter -> commit(
+            state,
+            history,
+            label = "Audio limiter",
+            toast = if (action.enabled) "Limiter/Compressor ON" else "Limiter/Compressor OFF",
+            nextProject = state.project.copy(
+                audioMixer = state.project.audioMixer.copy(limiterEnabled = action.enabled)
+            )
+        )
+
+        is EditorAction.ToggleVoiceAutoDuck -> commit(
+            state,
+            history,
+            label = "Voice auto-duck",
+            toast = if (action.enabled) "Auto-ducking BGM on voice/SFX" else "Voice auto-duck OFF",
+            nextProject = state.project.copy(
+                audioMixer = state.project.audioMixer.copy(voiceAutoDuckEnabled = action.enabled)
+            )
+        )
+
+        is EditorAction.AddBgmPackPreset -> {
+            val audioTrack = state.project.tracks.firstOrNull { it.type == TrackType.AUDIO }
+                ?: return keep(state.copy(toastMessage = "No AUD track found"))
+            val preset = action.preset
+            val newId = nextId("tbp")
+            val waveforms = com.editor.ui.audio.AudioSynthesizer.generatePreviewWaveform(
+                preset = preset.synthPreset,
+                durationMs = preset.durationMs,
+                count = if (preset.isSfx) 32 else 88
+            )
+            val clip = Clip(
+                id = newId,
+                trackType = TrackType.AUDIO,
+                label = preset.title,
+                sourceUri = "preset://tamil_pack/${preset.id}",
+                startMs = state.playheadMs.coerceAtLeast(0L),
+                durationMs = preset.durationMs,
+                sourceDurationMs = preset.durationMs,
+                accentHex = preset.accentHex,
+                audioRouteId = "route_${audioTrack.id}_$newId",
+                audio = AudioConfig(
+                    volume = if (preset.isSfx) 0.9f else 0.85f,
+                    fadeInMs = if (preset.isSfx) 30L else 220L,
+                    fadeOutMs = if (preset.isSfx) 120L else 400L,
+                    isVoiceOrSfx = preset.isSfx,
+                    bpm = preset.bpm
+                ),
+                waveformSamples = waveforms
+            )
+            val nextBeats = if (preset.bpm > 0) {
+                com.editor.ui.audio.TamilBgmBeatPack.generateBeatsFromBpm(
+                    startMs = clip.startMs,
+                    endMs = clip.endMs,
+                    bpm = preset.bpm
+                )
+            } else {
+                state.project.beatMarkersMs
+            }
+            val next = state.project
+                .updateTrack(audioTrack.id) {
+                    it.copy(isMuted = false, clips = (it.clips + clip).sortedBy { c -> c.startMs })
+                }
+                .copy(beatMarkersMs = nextBeats)
+            commit(
+                state,
+                history,
+                label = "Add ${preset.title}",
+                toast = if (preset.bpm > 0) "Added ${preset.title} (${preset.bpm} BPM synced)" else "Added ${preset.title}",
+                nextProject = next,
+                selectedClipId = clip.id
+            )
+        }
+
+        is EditorAction.GenerateBeatsFromBpm -> {
+            val markers = com.editor.ui.audio.TamilBgmBeatPack.generateBeatsFromBpm(
+                startMs = 0L,
+                endMs = state.totalDurationMs,
+                bpm = action.bpm
+            )
+            commit(
+                state,
+                history,
+                label = "Beat grid ${action.bpm} BPM",
+                toast = "Generated ${markers.size} beats @ ${action.bpm} BPM",
+                nextProject = state.project.copy(beatMarkersMs = markers)
+            )
+        }
+
+        is EditorAction.DetectBeatsFromSelectedAudio -> {
+            val audioClip = state.selectedClip?.takeIf { it.trackType == TrackType.AUDIO }
+                ?: state.project.tracks.firstOrNull { it.type == TrackType.AUDIO }?.clips?.firstOrNull()
+                ?: return keep(state.copy(toastMessage = "Add an audio clip first"))
+            val detected = com.editor.ui.audio.TamilBgmBeatPack.detectBeatsFromWaveform(
+                samples = audioClip.waveformSamples,
+                startMs = audioClip.startMs,
+                durationMs = audioClip.durationMs
+            )
+            if (detected.isEmpty()) {
+                return keep(state.copy(toastMessage = "No strong energy peaks detected"))
+            }
+            commit(
+                state,
+                history,
+                label = "Detect beat peaks",
+                toast = "Detected ${detected.size} energy peaks on ${audioClip.label}",
+                nextProject = state.project.copy(beatMarkersMs = detected)
+            )
+        }
 
         is EditorAction.ToggleBeatSync -> {
             val markers = MockProjectFactory.generateBeatMarkers(
@@ -713,8 +997,70 @@ object EditorReducer {
             commit(state, history, "Template ${tpl.title}", "Applied template: ${tpl.title}", next)
         }
 
+        is EditorAction.SetExportProgress ->
+            keep(state.copy(isExporting = action.isExporting, exportProgressLabel = action.label))
+
+        is EditorAction.ExportFinished ->
+            keep(
+                state.copy(
+                    isExporting = false,
+                    exportProgressLabel = null,
+                    showExportDialog = false,
+                    lastExportStatus = action.status,
+                    toastMessage = action.toast
+                )
+            )
+
         is EditorAction.ClearToast -> keep(state.copy(toastMessage = null))
         }
+    }
+
+    private fun reduceReorder(state: EditorUiState, history: HistoryStack, direction: Int): ReductionResult {
+        val found = state.selectedClipId?.let { state.project.findClip(it) }
+            ?: return noHistory(state.copy(toastMessage = "Select a clip to reorder"), history)
+        val (track, clip) = found
+        val sorted = track.clips.sortedBy { it.startMs }
+        val idx = sorted.indexOfFirst { it.id == clip.id }
+        val targetIdx = idx + direction
+        if (idx < 0 || targetIdx !in sorted.indices) {
+            return noHistory(
+                state.copy(toastMessage = if (direction < 0) "Already first on track" else "Already last on track"),
+                history
+            )
+        }
+        val reordered = sorted.toMutableList()
+        val temp = reordered[idx]
+        reordered[idx] = reordered[targetIdx]
+        reordered[targetIdx] = temp
+
+        // Repack clips sequentially if main video track, otherwise swap startMs
+        val packed = if (track.type == TrackType.VIDEO) {
+            var cursor = sorted.first().startMs
+            reordered.map { c ->
+                val placed = c.copy(startMs = cursor)
+                cursor += c.durationMs
+                placed
+            }
+        } else {
+            val aStart = sorted[idx].startMs
+            val bStart = sorted[targetIdx].startMs
+            reordered.mapIndexed { i, c ->
+                when (i) {
+                    idx -> c.copy(startMs = aStart)
+                    targetIdx -> c.copy(startMs = bStart)
+                    else -> c
+                }
+            }.sortedBy { it.startMs }
+        }
+        val next = state.project.updateTrack(track.id) { it.copy(clips = packed) }
+        return commit(
+            state,
+            history,
+            label = "Reorder clip",
+            toast = if (direction < 0) "Moved clip earlier" else "Moved clip later",
+            nextProject = next,
+            selectedClipId = clip.id
+        )
     }
 
     private fun reduceSplit(state: EditorUiState, history: HistoryStack): ReductionResult {

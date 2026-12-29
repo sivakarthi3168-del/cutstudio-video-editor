@@ -21,6 +21,7 @@ import com.editor.ui.model.SpeedCurvePreset
 import com.editor.ui.model.TextPreset
 import com.editor.ui.model.ToolCategory
 import com.editor.ui.model.ToolSheet
+import com.editor.ui.model.TrackType
 import com.editor.ui.model.TrackingTarget
 import com.editor.ui.model.TransitionType
 import com.editor.ui.model.VideoResolution
@@ -51,6 +52,8 @@ data class EditorUiState(
     val isVoiceoverRecording: Boolean = false,
     val voiceoverElapsedMs: Long = 0L,
     val showExportDialog: Boolean = false,
+    val isExporting: Boolean = false,
+    val exportProgressLabel: String? = null,
     val exportSpec: ExportSpec = ExportSpec(VideoResolution.HD_1080P, FrameRate.FPS_60, bitrateMbps = 18),
     val lastExportStatus: String? = null,
     val showJsonInspector: Boolean = false,
@@ -107,7 +110,9 @@ sealed interface EditorAction {
     data class SelectClip(val clipId: String?) : EditorAction
     data class SetTimelineZoom(val pxPerSec: Float) : EditorAction
     data object ToggleMagneticSnap : EditorAction
+    data object AddBeatMarkerAtPlayhead : EditorAction
     data class ToggleTrackMute(val trackId: String) : EditorAction
+    data class ToggleTrackSolo(val trackId: String) : EditorAction
     data class ToggleTrackLock(val trackId: String) : EditorAction
     data class ToggleTrackVisibility(val trackId: String) : EditorAction
     data class TrimClipStart(val clipId: String, val deltaMs: Long) : EditorAction
@@ -117,13 +122,28 @@ sealed interface EditorAction {
     data class OpenCategorySheet(val category: ToolCategory) : EditorAction
     data object DismissSheet : EditorAction
 
-    // 1. Edit & Timing
+    // 1. Edit & Timing + Media Import
     data object SplitAtPlayhead : EditorAction
     data object DeleteSelectedClip : EditorAction
     data object DuplicateSelectedClip : EditorAction
     data object FreezeFrameSelectedClip : EditorAction
     data object ToggleReverseSelectedClip : EditorAction
     data object ReplaceSelectedClip : EditorAction
+    data object MoveClipLeft : EditorAction
+    data object MoveClipRight : EditorAction
+    data class UpdateSelectedCrop(
+        val cropZoom: Float? = null,
+        val cropOffsetX: Float? = null,
+        val cropOffsetY: Float? = null
+    ) : EditorAction
+    data class ImportVisualMedia(
+        val targetTrackType: TrackType,
+        val sourceUri: String,
+        val displayName: String,
+        val durationMs: Long,
+        val isPhoto: Boolean,
+        val mimeType: String? = null
+    ) : EditorAction
     data class SetClipSpeed(val multiplier: Float) : EditorAction
     data class ApplySpeedCurve(val preset: SpeedCurvePreset) : EditorAction
 
@@ -136,13 +156,29 @@ sealed interface EditorAction {
 
     // 3. Audio & Beat Sync
     data class AddAudioItem(val item: AudioLibraryItem) : EditorAction
+    data class ImportAudioClip(
+        val sourceUri: String,
+        val displayName: String,
+        val durationMs: Long,
+        val mimeType: String? = null,
+        val waveformSamples: List<Float> = emptyList()
+    ) : EditorAction
     data object ToggleVoiceoverRecording : EditorAction
     data class SetVoiceChanger(val preset: VoiceChangerPreset) : EditorAction
     data object ToggleNoiseReduction : EditorAction
     data object ExtractAudioFromSelected : EditorAction
     data class SetAudioFade(val fadeInMs: Long? = null, val fadeOutMs: Long? = null) : EditorAction
     data class SetAudioVolume(val volume: Float) : EditorAction
+    data class SetClipGainDb(val gainDb: Float) : EditorAction
+    data class SetMasterVolume(val volume: Float) : EditorAction
+    data class SetVolumeBoost(val boost: Float) : EditorAction
+    data class ToggleLimiter(val enabled: Boolean) : EditorAction
+    data class ToggleVoiceAutoDuck(val enabled: Boolean) : EditorAction
+    data class ToggleBeatDucking(val enabled: Boolean, val amount: Float? = null) : EditorAction
     data class ToggleBeatSync(val density: BeatSyncDensity) : EditorAction
+    data class AddBgmPackPreset(val preset: com.editor.ui.audio.BgmPackPreset) : EditorAction
+    data class GenerateBeatsFromBpm(val bpm: Int) : EditorAction
+    data object DetectBeatsFromSelectedAudio : EditorAction
 
     // 4. Visuals, Color & Masks
     data class ApplyColorFilter(val filter: ColorFilterPreset, val intensity: Float = 0.8f) : EditorAction
@@ -172,6 +208,10 @@ sealed interface EditorAction {
     data class AddDoodleStroke(val stroke: DoodleStroke) : EditorAction
     data object ClearDoodles : EditorAction
     data class ApplyReelTemplate(val template: ReelTemplatePreset) : EditorAction
+
+    // Export status callbacks
+    data class SetExportProgress(val isExporting: Boolean, val label: String? = null) : EditorAction
+    data class ExportFinished(val status: String, val toast: String) : EditorAction
 
     // Feedback
     data object ClearToast : EditorAction

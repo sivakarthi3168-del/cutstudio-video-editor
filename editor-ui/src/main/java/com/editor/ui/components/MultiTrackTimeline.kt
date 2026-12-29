@@ -28,19 +28,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AlignHorizontalCenter
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.AlignHorizontalCenter
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +65,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.editor.ui.model.Clip
+import com.editor.ui.model.ToolCategory
 import com.editor.ui.model.Track
 import com.editor.ui.model.TrackType
 import com.editor.ui.state.EditorAction
@@ -73,19 +73,23 @@ import com.editor.ui.state.EditorUiState
 import com.editor.ui.theme.EditorColors
 import com.editor.ui.theme.parseHexColor
 
-private val TRACK_HEADER_WIDTH = 66.dp
+private val TRACK_HEADER_WIDTH = 72.dp
 private val RULER_HEIGHT = 26.dp
 
 /**
  * Virtualized multi-track timeline built for 60/120fps scrolling.
- * Features pinch-to-zoom, magnetic snapping, playhead scrubbing with haptics,
- * keyframe diamond markers, transition badges, audio waveforms, beat-sync markers,
- * and draggable left/right trim handles on the selected clip.
+ * - Clean zoom-aware AUD header strip so labels never collide over waveforms
+ * - Peak-aggregated symmetric waveform rendering
+ * - Transition initial + duration badges (e.g., "Z 0.5s", "G 0.4s")
+ * - M / S (Mute / Solo) track header toggles
+ * - Quick +VID / +PIP / +FX / +AUD import buttons wired to SAF/Photo Picker
  */
 @Composable
 fun MultiTrackTimeline(
     state: EditorUiState,
     onAction: (EditorAction) -> Unit,
+    onImportVisual: (TrackType) -> Unit = {},
+    onImportAudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -96,7 +100,6 @@ fun MultiTrackTimeline(
     val totalTimelineSec = (state.totalDurationMs / 1000f) + 2f
     val totalTrackWidthDp = dpPerSec * totalTimelineSec
 
-    // Provide subtle haptic tick when crossing a magnetic snap target
     LaunchedEffect(state.activeSnapLineMs) {
         if (state.activeSnapLineMs != null) {
             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -109,19 +112,19 @@ fun MultiTrackTimeline(
             .background(Color(0xFF0D1016))
             .border(width = 1.dp, color = EditorColors.HairlineBorder)
     ) {
-        // Timeline control strip (Snap, Zoom readout, Beat marker count)
+        // Timeline control strip: Snap | Quick Import (+VID / +PIP / +FX / +AUD) | Beat count | Zoom
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(30.dp)
+                .height(32.dp)
                 .background(EditorColors.SurfaceElevated)
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
@@ -137,57 +140,58 @@ fun MultiTrackTimeline(
                     modifier = Modifier.clickable { onAction(EditorAction.ToggleMagneticSnap) }
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AlignHorizontalCenter,
                             contentDescription = "Magnetic Snap",
                             tint = if (state.magneticSnapEnabled) EditorColors.SnapYellow else EditorColors.TextMuted,
-                            modifier = Modifier.size(11.dp)
+                            modifier = Modifier.size(10.dp)
                         )
                         Text(
                             text = if (state.magneticSnapEnabled) "SNAP" else "FREE",
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
+                                fontSize = 8.sp,
                                 color = if (state.magneticSnapEnabled) EditorColors.SnapYellow else EditorColors.TextMuted
                             )
                         )
                     }
                 }
 
-                if (state.project.beatMarkersMs.isNotEmpty()) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = null,
-                            tint = EditorColors.AccentAmber,
-                            modifier = Modifier.size(11.dp)
-                        )
-                        Text(
-                            text = "${state.project.beatMarkersMs.size} beats",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.sp,
-                                color = EditorColors.AccentAmber
-                            )
-                        )
-                    }
-                }
+                TimelineImportPill("+VID", EditorColors.AccentCyan) { onImportVisual(TrackType.VIDEO) }
+                TimelineImportPill("+PIP", Color(0xFFF97316)) { onImportVisual(TrackType.PIP_OVERLAY) }
+                TimelineImportPill("+FX", EditorColors.AccentViolet) { onImportVisual(TrackType.EFFECT) }
+                TimelineImportPill("+AUD", EditorColors.AccentAmber) { onImportAudio() }
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Rounded.ZoomIn, null, tint = EditorColors.TextMuted, modifier = Modifier.size(12.dp))
-                Text(
-                    text = "${(pxPerSec / 84f * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp)
-                )
+                if (state.project.beatMarkersMs.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(Icons.Rounded.GraphicEq, null, tint = EditorColors.AccentAmber, modifier = Modifier.size(10.dp))
+                        Text(
+                            text = "${state.project.beatMarkersMs.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp, color = EditorColors.AccentAmber)
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(Icons.Rounded.ZoomIn, null, tint = EditorColors.TextMuted, modifier = Modifier.size(11.dp))
+                    Text(
+                        text = "${(pxPerSec / 84f * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp)
+                    )
+                }
             }
         }
 
@@ -204,14 +208,12 @@ fun MultiTrackTimeline(
                     }
                 }
         ) {
-            // Left pinned track header column
             Column(
                 modifier = Modifier
                     .width(TRACK_HEADER_WIDTH)
                     .fillMaxHeight()
                     .background(Color(0xFF11151D))
             ) {
-                // Ruler corner spacer
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -234,6 +236,7 @@ fun MultiTrackTimeline(
                             track = track,
                             height = trackHeightFor(track.type),
                             onToggleMute = { onAction(EditorAction.ToggleTrackMute(track.id)) },
+                            onToggleSolo = { onAction(EditorAction.ToggleTrackSolo(track.id)) },
                             onToggleLock = { onAction(EditorAction.ToggleTrackLock(track.id)) },
                             onToggleVisibility = { onAction(EditorAction.ToggleTrackVisibility(track.id)) }
                         )
@@ -241,7 +244,6 @@ fun MultiTrackTimeline(
                 }
             }
 
-            // Right horizontally scrollable ruler + tracks + playhead + snap line
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -254,7 +256,6 @@ fun MultiTrackTimeline(
                         .fillMaxHeight()
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        // Time ruler with beat-sync diamond markers and scrubbing gesture
                         TimeRulerBar(
                             totalDurationSec = totalTimelineSec,
                             pxPerSec = pxPerSec,
@@ -265,7 +266,6 @@ fun MultiTrackTimeline(
                                 .height(RULER_HEIGHT)
                         )
 
-                        // Virtualized multi-track lanes
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -278,6 +278,10 @@ fun MultiTrackTimeline(
                                     beatMarkersMs = state.project.beatMarkersMs,
                                     height = trackHeightFor(track.type),
                                     onSelectClip = { clipId -> onAction(EditorAction.SelectClip(clipId)) },
+                                    onTapTransition = { clipId ->
+                                        onAction(EditorAction.SelectClip(clipId))
+                                        onAction(EditorAction.OpenCategorySheet(ToolCategory.TRANSITIONS_MOTION))
+                                    },
                                     onTrimStart = { clipId, deltaMs ->
                                         onAction(EditorAction.TrimClipStart(clipId, deltaMs))
                                     },
@@ -289,7 +293,7 @@ fun MultiTrackTimeline(
                         }
                     }
 
-                    // Vertical magnetic snap guide
+                    // Magnetic snap indicator
                     val snapMs = state.activeSnapLineMs
                     if (snapMs != null) {
                         val snapX = with(density) { (snapMs / 1000f * pxPerSec).toDp() }
@@ -302,7 +306,7 @@ fun MultiTrackTimeline(
                         )
                     }
 
-                    // Draggable Playhead needle
+                    // Playhead needle
                     val playheadX = with(density) { (state.playheadMs / 1000f * pxPerSec).toDp() }
                     Box(
                         modifier = Modifier
@@ -338,9 +342,33 @@ fun MultiTrackTimeline(
     }
 }
 
+@Composable
+private fun TimelineImportPill(label: String, accent: Color, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = accent.copy(alpha = 0.14f),
+        border = BorderStroke(0.75.dp, accent.copy(alpha = 0.5f)),
+        modifier = Modifier.clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 7.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accent
+                )
+            )
+        }
+    }
+}
+
 private fun trackHeightFor(type: TrackType): Dp = when (type) {
     TrackType.VIDEO -> 50.dp
-    TrackType.AUDIO -> 42.dp
+    TrackType.AUDIO -> 48.dp
     TrackType.PIP_OVERLAY -> 34.dp
     TrackType.TEXT -> 30.dp
     TrackType.EFFECT -> 28.dp
@@ -351,6 +379,7 @@ private fun TrackHeaderCell(
     track: Track,
     height: Dp,
     onToggleMute: () -> Unit,
+    onToggleSolo: () -> Unit,
     onToggleLock: () -> Unit,
     onToggleVisibility: () -> Unit
 ) {
@@ -365,7 +394,7 @@ private fun TrackHeaderCell(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .background(EditorColors.SurfaceElevated.copy(alpha = 0.85f))
+            .background(EditorColors.SurfaceElevated.copy(alpha = 0.9f))
             .padding(horizontal = 5.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.Center
     ) {
@@ -373,7 +402,7 @@ private fun TrackHeaderCell(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            Icon(icon, null, tint = EditorColors.TextSecondary, modifier = Modifier.size(11.dp))
+            Icon(icon, null, tint = EditorColors.TextSecondary, modifier = Modifier.size(10.dp))
             Text(
                 text = track.type.shortLabel,
                 style = MaterialTheme.typography.labelSmall.copy(
@@ -383,16 +412,23 @@ private fun TrackHeaderCell(
                 )
             )
         }
-        Spacer(Modifier.height(2.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            if (track.type == TrackType.AUDIO || track.type == TrackType.VIDEO) {
-                Icon(
-                    imageVector = if (track.isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
-                    contentDescription = "Mute",
-                    tint = if (track.isMuted) EditorColors.AccentCoral else EditorColors.TextMuted,
-                    modifier = Modifier
-                        .size(12.dp)
-                        .clickable { onToggleMute() }
+        Spacer(Modifier.height(3.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (track.type == TrackType.AUDIO || track.type == TrackType.VIDEO || track.type == TrackType.PIP_OVERLAY) {
+                MiniTrackChip(
+                    label = "M",
+                    active = track.isMuted,
+                    activeColor = EditorColors.AccentCoral,
+                    onClick = onToggleMute
+                )
+                MiniTrackChip(
+                    label = "S",
+                    active = track.isSolo,
+                    activeColor = EditorColors.SnapYellow,
+                    onClick = onToggleSolo
                 )
             } else {
                 Icon(
@@ -409,10 +445,37 @@ private fun TrackHeaderCell(
                 contentDescription = "Lock",
                 tint = if (track.isLocked) EditorColors.AccentAmber else EditorColors.TextMuted,
                 modifier = Modifier
-                    .size(12.dp)
+                    .size(11.dp)
                     .clickable { onToggleLock() }
             )
         }
+    }
+}
+
+@Composable
+private fun MiniTrackChip(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(width = 16.dp, height = 14.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(if (active) activeColor.copy(alpha = 0.25f) else Color(0xFF1A202A))
+            .border(0.75.dp, if (active) activeColor else EditorColors.HairlineBorder, RoundedCornerShape(3.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 7.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (active) activeColor else EditorColors.TextMuted
+            )
+        )
     }
 }
 
@@ -445,7 +508,6 @@ private fun TimeRulerBar(
                     end = Offset(x, size.height),
                     strokeWidth = 1.5f
                 )
-                // Minor half-second ticks
                 val halfX = x + pxPerSec * 0.5f
                 drawLine(
                     color = EditorColors.TextMuted.copy(alpha = 0.3f),
@@ -454,7 +516,6 @@ private fun TimeRulerBar(
                     strokeWidth = 1f
                 )
             }
-            // Auto Beat-Sync markers (amber dots)
             beatMarkersMs.forEach { beatMs ->
                 val x = (beatMs / 1000f) * pxPerSec
                 drawCircle(
@@ -485,6 +546,7 @@ private fun TrackLaneRow(
     beatMarkersMs: List<Long>,
     height: Dp,
     onSelectClip: (String) -> Unit,
+    onTapTransition: (String) -> Unit,
     onTrimStart: (String, Long) -> Unit,
     onTrimEnd: (String, Long) -> Unit
 ) {
@@ -495,7 +557,6 @@ private fun TrackLaneRow(
             .height(height)
             .background(Color(0xFF0F131A))
     ) {
-        // Subtle vertical beat-sync guide lines across track
         Canvas(modifier = Modifier.fillMaxSize()) {
             beatMarkersMs.forEach { ms ->
                 val x = (ms / 1000f) * pxPerSec
@@ -515,7 +576,9 @@ private fun TrackLaneRow(
 
             TimelineClipBlock(
                 clip = clip,
+                clipWidthDp = wDp,
                 isSelected = isSelected,
+                isMuted = track.isMuted || clip.audio.isMuted,
                 isLocked = track.isLocked,
                 pxPerSec = pxPerSec,
                 modifier = Modifier
@@ -528,26 +591,30 @@ private fun TrackLaneRow(
                 onTrimEnd = { deltaMs -> onTrimEnd(clip.id, deltaMs) }
             )
 
-            // Transition badge between adjacent video clips
+            // Transition badge showing initial + duration (e.g. "W 0.5s", "G 0.4s", "Z 0.5s")
             val transition = clip.transitionOut
             if (transition != null && clip.trackType == TrackType.VIDEO) {
+                val durSec = "%.1fs".format(transition.durationMs / 1000f)
+                val badgeText = "${transition.type.label.first()} $durSec"
                 Box(
                     modifier = Modifier
-                        .offset(x = xDp + wDp - 9.dp)
+                        .offset(x = xDp + wDp - 20.dp)
                         .align(Alignment.CenterStart)
-                        .size(18.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .background(Color.White)
-                        .border(1.dp, EditorColors.CanvasBackground, RoundedCornerShape(4.dp)),
+                        .border(1.dp, EditorColors.CanvasBackground, RoundedCornerShape(5.dp))
+                        .clickable { onTapTransition(clip.id) }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = transition.type.label.first().toString(),
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 8.sp,
+                            fontSize = 7.5.sp,
                             fontWeight = FontWeight.Black,
                             color = EditorColors.CanvasBackground
-                        )
+                        ),
+                        maxLines = 1
                     )
                 }
             }
@@ -558,7 +625,9 @@ private fun TrackLaneRow(
 @Composable
 private fun TimelineClipBlock(
     clip: Clip,
+    clipWidthDp: Dp,
     isSelected: Boolean,
+    isMuted: Boolean,
     isLocked: Boolean,
     pxPerSec: Float,
     modifier: Modifier = Modifier,
@@ -567,76 +636,137 @@ private fun TimelineClipBlock(
     onTrimEnd: (Long) -> Unit
 ) {
     val accent = parseHexColor(clip.accentHex)
+    val isAudio = clip.trackType == TrackType.AUDIO
+    val showLabel = clipWidthDp >= 44.dp
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(7.dp))
             .background(
                 Brush.horizontalGradient(
                     listOf(
-                        accent.copy(alpha = if (clip.trackType == TrackType.AUDIO) 0.25f else 0.55f),
-                        accent.copy(alpha = if (clip.trackType == TrackType.AUDIO) 0.18f else 0.34f)
+                        accent.copy(alpha = if (isMuted) 0.14f else if (isAudio) 0.22f else 0.55f),
+                        accent.copy(alpha = if (isMuted) 0.10f else if (isAudio) 0.16f else 0.34f)
                     )
                 )
             )
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) Color.White else accent.copy(alpha = 0.7f),
+                color = if (isSelected) Color.White else accent.copy(alpha = if (isMuted) 0.35f else 0.72f),
                 shape = RoundedCornerShape(7.dp)
             )
             .clickable(enabled = !isLocked) { onSelect() }
     ) {
-        // Audio waveform canvas inside Audio track clips
-        if (clip.trackType == TrackType.AUDIO && clip.waveformSamples.isNotEmpty()) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 3.dp, vertical = 4.dp)) {
-                val samples = clip.waveformSamples
-                val barW = (size.width / samples.size).coerceAtLeast(1.5f)
-                val centerY = size.height * 0.55f
-                samples.forEachIndexed { idx, amp ->
-                    val barH = size.height * 0.78f * amp
-                    drawRect(
-                        color = accent.copy(alpha = 0.85f),
-                        topLeft = Offset(idx * barW, centerY - barH / 2f),
-                        size = Size((barW * 0.65f).coerceAtLeast(1f), barH)
+        if (isAudio) {
+            // Two-zone AUD clip: crisp non-overlapping top header strip + clean peak-aggregated lower waveform
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (showLabel) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(14.dp)
+                            .background(Color.Black.copy(alpha = 0.48f))
+                            .padding(horizontal = if (isSelected) 11.dp else 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = clip.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 7.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (isMuted) EditorColors.TextMuted else Color.White
+                            ),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (clip.audio.gainDb != 0f && clipWidthDp >= 90.dp) {
+                            val sign = if (clip.audio.gainDb > 0f) "+" else ""
+                            Text(
+                                text = "$sign${clip.audio.gainDb.toInt()}dB",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 6.5.sp,
+                                    color = EditorColors.AccentAmber
+                                )
+                            )
+                        }
+                    }
+                }
+                if (clip.waveformSamples.isNotEmpty()) {
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(horizontal = if (isSelected) 10.dp else 3.dp, vertical = 2.dp)
+                    ) {
+                        val samples = clip.waveformSamples
+                        // Aggregate peaks so bars stay crisp at every zoom level (never smear/overlap)
+                        val barPitchPx = 4.2f
+                        val barCount = (size.width / barPitchPx).toInt().coerceIn(4, samples.size)
+                        val barW = (size.width / barCount).coerceAtLeast(2f)
+                        val centerY = size.height * 0.5f
+                        for (b in 0 until barCount) {
+                            val startIdx = (b * samples.size) / barCount
+                            val endIdx = (((b + 1) * samples.size) / barCount).coerceAtLeast(startIdx + 1)
+                            var peak = 0f
+                            for (i in startIdx until endIdx.coerceAtMost(samples.size)) {
+                                if (samples[i] > peak) peak = samples[i]
+                            }
+                            val barH = (size.height * 0.86f * peak).coerceAtLeast(2f)
+                            drawRect(
+                                color = accent.copy(alpha = if (isMuted) 0.30f else 0.90f),
+                                topLeft = Offset(b * barW, centerY - barH / 2f),
+                                size = Size((barW * 0.58f).coerceAtLeast(1.3f), barH)
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // Non-audio clip label + flags
+            if (showLabel) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (isSelected) 11.dp else 5.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = clip.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    if (clip.isPhoto) {
+                        Text("IMG", style = MaterialTheme.typography.labelSmall.copy(fontSize = 6.5.sp, color = EditorColors.AccentCyan))
+                    }
+                    if (clip.isReversed) {
+                        Text("REV", style = MaterialTheme.typography.labelSmall.copy(fontSize = 6.5.sp, color = EditorColors.SnapYellow))
+                    }
+                    if (clip.isFrozenFrame) {
+                        Text("FRZ", style = MaterialTheme.typography.labelSmall.copy(fontSize = 6.5.sp, color = EditorColors.AccentCyan))
+                    }
                 }
             }
         }
 
-        // Clip title label + status markers
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (isSelected) 11.dp else 5.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Text(
-                text = clip.label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 8.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (clip.isReversed) {
-                Text("REV", style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp, color = EditorColors.SnapYellow))
-            }
-            if (clip.isFrozenFrame) {
-                Text("FRZ", style = MaterialTheme.typography.labelSmall.copy(fontSize = 7.sp, color = EditorColors.AccentCyan))
-            }
-        }
-
-        // Keyframe diamond markers along bottom of clip
+        // Keyframe diamond markers along bottom edge
         if (clip.keyframes.isNotEmpty() && clip.durationMs > 0L) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 clip.keyframes.forEach { kf ->
                     val frac = (kf.timeOffsetMs.toFloat() / clip.durationMs.toFloat()).coerceIn(0f, 1f)
                     val cx = (size.width * frac).coerceIn(6f, size.width - 6f)
-                    val cy = size.height - 7f
-                    val r = 4.5f
+                    val cy = size.height - 6f
+                    val r = 4f
                     val diamond = Path().apply {
                         moveTo(cx, cy - r)
                         lineTo(cx + r, cy)
@@ -649,7 +779,7 @@ private fun TimelineClipBlock(
             }
         }
 
-        // Left & right trim handles when selected
+        // Draggable left & right trim handles when selected
         if (isSelected && !isLocked) {
             Box(
                 modifier = Modifier
@@ -666,12 +796,7 @@ private fun TimelineClipBlock(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    Modifier
-                        .width(2.dp)
-                        .height(14.dp)
-                        .background(EditorColors.CanvasBackground, CircleShape)
-                )
+                Box(Modifier.width(2.dp).height(14.dp).background(EditorColors.CanvasBackground, CircleShape))
             }
 
             Box(
@@ -689,12 +814,7 @@ private fun TimelineClipBlock(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Box(
-                    Modifier
-                        .width(2.dp)
-                        .height(14.dp)
-                        .background(EditorColors.CanvasBackground, CircleShape)
-                )
+                Box(Modifier.width(2.dp).height(14.dp).background(EditorColors.CanvasBackground, CircleShape))
             }
         }
     }

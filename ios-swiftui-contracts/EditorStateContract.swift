@@ -71,7 +71,9 @@ public enum EditorAction: Sendable {
     case selectClip(String?)
     case setTimelineZoom(pxPerSec: Float)
     case toggleMagneticSnap
+    case addBeatMarkerAtPlayhead
     case toggleTrackMute(trackId: String)
+    case toggleTrackSolo(trackId: String)
     case toggleTrackLock(trackId: String)
     case trimClipStart(clipId: String, deltaMs: Int64)
     case trimClipEnd(clipId: String, deltaMs: Int64)
@@ -80,13 +82,17 @@ public enum EditorAction: Sendable {
     case openCategorySheet(ToolCategory)
     case dismissSheet
 
-    // 1. Edit & Timing
+    // 1. Edit & Timing + Media Import
     case splitAtPlayhead
     case deleteSelectedClip
     case duplicateSelectedClip
     case freezeFrameSelectedClip
     case toggleReverseSelectedClip
     case replaceSelectedClip
+    case moveClipLeft
+    case moveClipRight
+    case updateSelectedCrop(zoom: Float?, offsetX: Float?, offsetY: Float?)
+    case importVisualMedia(target: TrackType, uri: String, displayName: String, durationMs: Int64, isPhoto: Bool)
     case setClipSpeed(Float)
     case applySpeedCurve(SpeedCurvePreset)
 
@@ -96,13 +102,22 @@ public enum EditorAction: Sendable {
     case addOrUpdateKeyframe(KeyframeProperty, value: Float)
     case removeKeyframeAtPlayhead
 
-    // 3. Audio & Beat Sync
+    // 3. Audio, Mixer & Tamil BGM Pack
+    case importAudioClip(uri: String, displayName: String, durationMs: Int64)
     case toggleVoiceoverRecording
     case setVoiceChanger(VoiceChangerPreset)
     case toggleNoiseReduction
     case extractAudioFromSelected
     case setAudioFade(fadeInMs: Int64?, fadeOutMs: Int64?)
+    case setClipGainDb(Float)
+    case setMasterVolume(Float)
+    case setVolumeBoost(Float) // 1.0...2.0 (200%)
+    case toggleLimiter(Bool)
+    case toggleVoiceAutoDuck(Bool)
+    case toggleBeatDucking(Bool, amount: Float?)
     case toggleBeatSync(BeatSyncDensity)
+    case generateBeatsFromBpm(Int)
+    case detectBeatsFromSelectedAudio
 
     // 4. Visuals, Color & Masks
     case applyColorFilter(ColorFilterPreset, intensity: Float)

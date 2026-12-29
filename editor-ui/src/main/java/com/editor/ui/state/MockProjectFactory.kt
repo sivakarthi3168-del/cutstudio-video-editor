@@ -120,12 +120,14 @@ object MockProjectFactory {
                 durationMs = 9_600L,
                 sourceDurationMs = 18_000L,
                 accentHex = "#22D3EE",
+                audioRouteId = "route_trk_aud_aud_1",
                 audio = AudioConfig(
                     volume = 0.9f,
                     fadeInMs = 300L,
                     fadeOutMs = 600L,
                     beatSyncEnabled = true,
-                    beatSyncDensity = BeatSyncDensity.BALANCED
+                    beatSyncDensity = BeatSyncDensity.BALANCED,
+                    beatDuckingEnabled = false
                 ),
                 waveformSamples = generateWaveform(seed = 7, count = 96)
             ),
@@ -138,6 +140,7 @@ object MockProjectFactory {
                 durationMs = 900L,
                 sourceDurationMs = 900L,
                 accentHex = "#F472B6",
+                audioRouteId = "route_trk_aud_aud_sfx_1",
                 audio = AudioConfig(volume = 0.78f),
                 waveformSamples = generateWaveform(seed = 19, count = 24)
             )

@@ -46,6 +46,8 @@ import com.editor.ui.theme.glassPanel
 fun EditorBottomSheetHost(
     state: EditorUiState,
     onAction: (EditorAction) -> Unit,
+    onImportVisual: (com.editor.ui.model.TrackType) -> Unit = {},
+    onImportAudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
@@ -58,7 +60,7 @@ fun EditorBottomSheetHost(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 190.dp, max = 300.dp)
+                .heightIn(min = 190.dp, max = 310.dp)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .glassPanel(cornerRadius = 22.dp)
                 .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -106,9 +108,9 @@ fun EditorBottomSheetHost(
                     .padding(bottom = 8.dp)
             ) {
                 when (sheet) {
-                    ToolSheet.EditTiming -> EditTimingSheet(state, onAction)
+                    ToolSheet.EditTiming -> EditTimingSheet(state, onAction, onImportVisual = onImportVisual)
                     ToolSheet.TransitionsMotion -> TransitionsMotionSheet(state, onAction)
-                    ToolSheet.AudioBeatSync -> AudioBeatSyncSheet(state, onAction)
+                    ToolSheet.AudioBeatSync -> AudioBeatSyncSheet(state, onAction, onImportAudio = onImportAudio)
                     ToolSheet.VisualsColorMasks -> VisualsColorMasksSheet(state, onAction)
                     ToolSheet.AiSmartTools -> AiSmartToolsSheet(state, onAction)
                     ToolSheet.TextStickersTemplates -> TextStickersTemplatesSheet(state, onAction)

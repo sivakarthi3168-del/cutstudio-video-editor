@@ -9,6 +9,7 @@ public struct ProjectGraph: Codable, Equatable, Sendable {
     public let projectId: String
     public let title: String
     public let settings: ProjectSettings
+    public let audioMixer: AudioMixerSettings
     public let tracks: [Track]
     public let beatMarkersMs: [Int64]
     public let activeTemplateId: String?
@@ -27,12 +28,25 @@ public struct ProjectSettings: Codable, Equatable, Sendable {
     public let backgroundColorHex: String
 }
 
+public struct AudioMixerSettings: Codable, Equatable, Sendable {
+    public let masterVolume: Float
+    public let volumeBoost: Float          // 1.0...2.0 (up to 200%)
+    public let limiterEnabled: Bool
+    public let compressorRatio: Float
+    public let beatDuckingEnabled: Bool
+    public let beatDuckingAmount: Float
+    public let voiceAutoDuckEnabled: Bool
+    public let sampleRateHz: Int           // 48000 Hz
+    public let channels: Int               // 2
+}
+
 public struct Track: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let type: TrackType
     public let label: String
     public let clips: [Clip]
     public let isMuted: Bool
+    public let isSolo: Bool
     public let isLocked: Bool
     public let isVisible: Bool
     public let orderIndex: Int
@@ -48,6 +62,10 @@ public struct Clip: Codable, Equatable, Identifiable, Sendable {
     public let sourceTrimInMs: Int64
     public let sourceDurationMs: Int64
     public let accentHex: String
+    public let mimeType: String?
+    public let isPhoto: Bool
+    public let isImportedMedia: Bool
+    public let audioRouteId: String?
     public let isReversed: Bool
     public let isFrozenFrame: Bool
     public let speed: SpeedConfig
@@ -85,6 +103,9 @@ public struct ClipTransform: Codable, Equatable, Sendable {
     public let opacity: Float
     public let boxWidthRatio: Float
     public let boxHeightRatio: Float
+    public let cropZoom: Float
+    public let cropOffsetX: Float
+    public let cropOffsetY: Float
 }
 
 public struct Keyframe: Codable, Equatable, Identifiable, Sendable {
@@ -109,6 +130,7 @@ public struct AnimationConfig: Codable, Equatable, Sendable {
 
 public struct AudioConfig: Codable, Equatable, Sendable {
     public let volume: Float
+    public let gainDb: Float               // -12dB...+12dB
     public let isMuted: Bool
     public let fadeInMs: Int64
     public let fadeOutMs: Int64
@@ -116,6 +138,9 @@ public struct AudioConfig: Codable, Equatable, Sendable {
     public let voiceChanger: VoiceChangerPreset
     public let beatSyncEnabled: Bool
     public let beatSyncDensity: BeatSyncDensity
+    public let beatDuckingEnabled: Bool
+    public let isVoiceOrSfx: Bool
+    public let bpm: Int
     public let isExtractedAudio: Bool
 }
 
